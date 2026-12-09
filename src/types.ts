@@ -119,6 +119,9 @@ export type ManualIndicatorMap = Record<string, ManualIndicatorState>;
 export interface DailyScoreSnapshot {
   date: string; // ISO date, one snapshot per day
   total: number;
+  /** 그날 판정이 난 지표 수와 전체 지표 수. 옛 기록에는 없다(그땐 19개 기준). */
+  known?: number;
+  scored?: number;
 }
 
 export type ToneBucket = "긍정" | "경계" | "중립";

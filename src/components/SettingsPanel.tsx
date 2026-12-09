@@ -1,4 +1,5 @@
-import { useState } from "react";
+import { useRef, useState } from "react";
+import { applyBackup, backupFileName, buildBackup, parseBackup } from "../lib/backup";
 import type { Zone, ZoneTone } from "../types";
 
 const TONES: ZoneTone[] = ["위험", "경계", "관망", "긍정", "과열주의"];
@@ -16,6 +17,38 @@ export function SettingsPanel({ zones, onSave, onClose, finnhubApiKey, onSaveFin
     zones.map((z) => ({ ...z, max: Number.isFinite(z.max) ? z.max : Infinity })),
   );
   const [keyDraft, setKeyDraft] = useState(finnhubApiKey);
+
+  const fileRef = useRef<HTMLInputElement | null>(null);
+  const [backupMsg, setBackupMsg] = useState<{ text: string; error: boolean } | null>(null);
+
+  function handleExport() {
+    const json = JSON.stringify(buildBackup(localStorage), null, 2);
+    const url = URL.createObjectURL(new Blob([json], { type: "application/json" }));
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = backupFileName();
+    a.click();
+    URL.revokeObjectURL(url);
+    setBackupMsg({ text: "백업 파일을 저장했어요. Finnhub 키는 파일에 넣지 않습니다.", error: false });
+  }
+
+  async function handleImport(file: File | undefined) {
+    if (!file) return;
+    const result = parseBackup(await file.text());
+    if (!result.ok) {
+      setBackupMsg({ text: result.error, error: true });
+      return;
+    }
+    const n = Object.keys(result.data).length;
+    if (!window.confirm(`백업의 ${n}개 항목으로 현재 기록을 덮어씁니다. 계속할까요?`)) return;
+    try {
+      applyBackup(localStorage, result.data);
+    } catch {
+      setBackupMsg({ text: "저장 공간이 부족해 복원하지 못했어요. 기존 기록은 그대로입니다.", error: true });
+      return;
+    }
+    window.location.reload();
+  }
 
   function updateZone(id: string, patch: Partial<Zone>) {
     setDraft((prev) => prev.map((z) => (z.id === id ? { ...z, ...patch } : z)));
@@ -64,6 +97,35 @@ export function SettingsPanel({ zones, onSave, onClose, finnhubApiKey, onSaveFin
             키 저장
           </button>
         </div>
+
+        <h2>데이터 백업</h2>
+        <p className="settings-note">
+          기준선·ETF/펀딩비 입력·매매 장부·직접 판단은 이 브라우저에만 저장돼요. 사이트 데이터를 지우거나 다른
+          브라우저로 옮기기 전에 파일로 받아 두세요.
+        </p>
+        <div className="settings-row">
+          <button type="button" onClick={handleExport}>
+            백업 파일 받기
+          </button>
+          <button type="button" onClick={() => fileRef.current?.click()}>
+            백업 불러오기
+          </button>
+          <input
+            ref={fileRef}
+            type="file"
+            accept="application/json,.json"
+            hidden
+            onChange={(e) => {
+              void handleImport(e.target.files?.[0]);
+              e.target.value = "";
+            }}
+          />
+        </div>
+        {backupMsg && (
+          <p className="settings-note" role={backupMsg.error ? "alert" : "status"}>
+            {backupMsg.text}
+          </p>
+        )}
 
         <h2>기준선 설정</h2>
         <p className="settings-note">
