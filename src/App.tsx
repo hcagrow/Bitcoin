@@ -86,6 +86,8 @@ const MANUAL_INDICATORS_KEY = "btc-app-manual-indicators-v1";
 const EWY_NOTE_KEY = "btc-app-ewy-note-v1";
 const SCORE_HISTORY_KEY = "btc-app-score-history-v1";
 const ALERT_LOG_KEY = "btc-app-alert-log-v1";
+const ALERT_LOG_MAX = 200;
+const SCORE_HISTORY_MAX = 730;
 
 function fmtHeaderPrice(n: number, currency: string): string {
   return `${currency}${n.toLocaleString("en-US", { maximumFractionDigits: 2 })}`;
@@ -357,16 +359,20 @@ export default function App() {
     [currentZone, zones, price, indicatorTotals, cycleSummary, realDemand],
   );
 
+  // 시세·캔들이 아직 안 와서 판정된 지표가 거의 없을 때의 점수는 그날 기록으로 남기지 않는다.
+  const scoreReady = price != null && series !== null;
   useEffect(() => {
+    if (!scoreReady) return;
     const today = new Date().toISOString().slice(0, 10);
+    const { total, known, scored } = indicatorTotals;
     setScoreHistory((prev) => {
       const existing = prev.find((s) => s.date === today);
-      if (existing && existing.total === indicatorTotals.total) return prev;
-      const next = upsertByDate(prev, { date: today, total: indicatorTotals.total });
+      if (existing && existing.total === total && existing.scored === scored) return prev;
+      const next = upsertByDate(prev, { date: today, total, known, scored }).slice(0, SCORE_HISTORY_MAX);
       saveEntries(SCORE_HISTORY_KEY, next);
       return next;
     });
-  }, [indicatorTotals.total]);
+  }, [scoreReady, indicatorTotals]);
 
   const nearbyBoundaries = useMemo(() => (price != null ? findNearbyBoundaries(zones, price) : []), [zones, price]);
 
@@ -385,7 +391,8 @@ export default function App() {
         boundaryPrice: b.boundaryPrice,
         price,
       }));
-      const next = [...prev, ...entries];
+      // 화면엔 최근 20건만 보이므로 저장은 최근 200건까지만 둔다.
+      const next = [...prev, ...entries].slice(-ALERT_LOG_MAX);
       saveEntries(ALERT_LOG_KEY, next);
       return next;
     });
